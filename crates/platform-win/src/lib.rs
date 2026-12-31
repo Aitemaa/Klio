@@ -31,6 +31,7 @@ mod win_impl {
     use windows_sys::Win32::Foundation::{
         GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM,
     };
+    use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
     use windows_sys::Win32::System::DataExchange::COPYDATASTRUCT;
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::System::Threading::CreateMutexW;
@@ -47,14 +48,15 @@ mod win_impl {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AllowSetForegroundWindow, AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW,
         DestroyMenu, DispatchMessageW, FindWindowExW, GetAncestor, GetCursorPos, GetMessageW,
-        GetSystemMetrics, LoadIconW, LoadImageW, PostQuitMessage, RegisterClassW, SendMessageW,
-        SetForegroundWindow, SetWindowPos, TrackPopupMenu, TranslateMessage, ASFW_ANY, CS_DBLCLKS,
-        EN_CHANGE, GA_ROOT, HICON, HWND_MESSAGE, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR,
-        MF_STRING, MINMAXINFO, MSG, SIZE_MINIMIZED, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON,
-        SWP_NOACTIVATE, SWP_NOZORDER, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_COMMAND,
-        WM_COPYDATA, WM_DESTROY, WM_DPICHANGED, WM_ENDSESSION, WM_GETMINMAXINFO, WM_HOTKEY,
-        WM_KEYDOWN, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT,
-        WM_RBUTTONUP, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WNDCLASSW,
+        GetSystemMetrics, LoadCursorW, LoadIconW, LoadImageW, PostQuitMessage, RegisterClassW,
+        SendMessageW, SetCursor, SetForegroundWindow, SetWindowPos, TrackPopupMenu,
+        TranslateMessage, ASFW_ANY, CS_DBLCLKS, EN_CHANGE, GA_ROOT, HICON, HTCLIENT, HWND_MESSAGE,
+        IDC_ARROW, IDC_HAND, IDI_APPLICATION, IMAGE_ICON, LR_DEFAULTCOLOR, MF_STRING, MINMAXINFO,
+        MSG, SIZE_MINIMIZED, SM_CXICON, SM_CXSMICON, SM_CYICON, SM_CYSMICON, SWP_NOACTIVATE,
+        SWP_NOZORDER, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP, WM_CLOSE, WM_COMMAND, WM_COPYDATA,
+        WM_DESTROY, WM_DPICHANGED, WM_ENDSESSION, WM_GETMINMAXINFO, WM_HOTKEY, WM_KEYDOWN,
+        WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_PAINT, WM_RBUTTONUP,
+        WM_SETCURSOR, WM_SETTINGCHANGE, WM_SIZE, WM_TIMER, WNDCLASSW,
     };
 
     use crate::theme::{detect_dark_mode, to_wide_null};
@@ -176,6 +178,7 @@ mod win_impl {
                 lpfnWndProc: Some(note_wnd_proc),
                 hInstance: hinst,
                 hIcon: app_icon(hinst, false),
+                hCursor: LoadCursorW(std::ptr::null_mut(), IDC_ARROW),
                 lpszClassName: note_cls.as_ptr(),
                 ..std::mem::zeroed()
             };
@@ -695,6 +698,21 @@ mod win_impl {
                     if note.is_sticky() {
                         note.paint_header();
                         return 0;
+                    }
+                }
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+            WM_SETCURSOR => {
+                let over_client = wparam as HWND == hwnd && (lparam & 0xFFFF) as u32 == HTCLIENT;
+                if over_client {
+                    if let Some(note) = window_from_hwnd(hwnd) {
+                        let mut pt = POINT { x: 0, y: 0 };
+                        GetCursorPos(&mut pt);
+                        ScreenToClient(hwnd, &mut pt);
+                        if !matches!(note.hit_test_header(pt), HeaderHit::Drag | HeaderHit::None) {
+                            SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_HAND));
+                            return 1;
+                        }
                     }
                 }
                 DefWindowProcW(hwnd, msg, wparam, lparam)
