@@ -1,7 +1,7 @@
 name: Release
 
-# Push a version tag (git tag v0.1.0 && git push origin v0.1.0) to build the Windows installer and
-# release zip and attach them to a draft GitHub release. "Run workflow" in the Actions tab builds it without a release,
+# Push a version tag (git tag v0.1.0 && git push origin v0.1.0) to build the Windows installer,
+# release zip and Linux tarball and attach them to a draft GitHub release. "Run workflow" in the Actions tab builds it without a release,
 # and keeps the executable and archive as downloadable artifacts instead.
 on:
   push:
@@ -83,4 +83,76 @@ jobs:
             target/release/klio-*-windows-x64-setup.exe
             target/release/klio.exe
             target/release/klio-*-windows-x64.zip
+          if-no-files-found: error
+
+  linux:
+    # One job at a time, so both attach to the same draft release.
+    needs: windows
+    # A newer runner raises the minimum glibc of the binary.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the tag matches the app version
+        id: version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^version = "\([^"]*\)"/\1/p' Cargo.toml | head -n1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.ref_type }}" = "tag" ] && [ "${GITHUB_REF_NAME#v}" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match version $version in Cargo.toml. Bump the version, then tag again."
+            exit 1
+          fi
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwayland-dev libxkbcommon-dev libpango1.0-dev libcairo2-dev libfontconfig-dev
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Build Klio Pad
+        run: cargo build --release --locked
+
+      - name: Package Linux tarball
+        run: |
+          name="klio-${{ steps.version.outputs.version }}-linux-x64"
+          stage="target/release/$name"
+          mkdir -p "$stage/packaging/linux" "$stage/packaging/niri" "$stage/assets/fonts"
+          cp target/release/klio LICENSE "$stage/"
+          cp packaging/linux/install.sh "$stage/packaging/linux/"
+          cp packaging/klio.desktop "$stage/packaging/"
+          cp packaging/niri/klio.kdl "$stage/packaging/niri/"
+          cp assets/icon.svg "$stage/assets/"
+          cp assets/fonts/OFL.txt "$stage/assets/fonts/"
+          tar -C target/release -czf "$stage.tar.gz" "$name"
+
+      - name: Test the install script in the tarball
+        run: |
+          mkdir "$RUNNER_TEMP/try"
+          tar -C "$RUNNER_TEMP/try" -xzf target/release/klio-*-linux-x64.tar.gz
+          export HOME="$RUNNER_TEMP/home"
+          "$RUNNER_TEMP"/try/*/packaging/linux/install.sh
+          "$HOME/.local/bin/klio" --version
+
+      - name: Attach the tarball to the draft release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v3
+        with:
+          files: target/release/klio-*-linux-x64.tar.gz
+          fail_on_unmatched_files: true
+          draft: true
+          generate_release_notes: true
+
+      - name: Keep the tarball as an artifact
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v7
+        with:
+          name: klio-linux-x64
+          path: target/release/klio-*-linux-x64.tar.gz
           if-no-files-found: error

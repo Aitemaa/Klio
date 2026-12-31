@@ -148,7 +148,11 @@ binds {
 
 ## Building
 
-### Linux (Arch / CachyOS)
+### Linux (Wayland)
+
+Download `klio-<version>-linux-x64.tar.gz` from the [Releases](https://github.com/Aitemaa/Klio/releases) page (needs glibc 2.35 or newer, such as Ubuntu 22.04 or Debian 12), unpack it, and run `./packaging/linux/install.sh`. It uses your system's `wayland`, `libxkbcommon`, `pango`, `cairo` and `fontconfig`, which Wayland desktops already have.
+
+#### Build from source (Arch / CachyOS)
 
 Dependencies (already installed on standard Wayland desktops):
 `wayland`, `libxkbcommon`, `pango`, `cairo`, `glib2`, `pkgconf`, `rust`
